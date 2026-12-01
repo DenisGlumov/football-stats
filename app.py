@@ -59,11 +59,12 @@ def tournaments(season_id, kind=None):
     return q(sql, params)
 
 
-def season_filter():
+def season_filter(default_all=True):
     """Фильтр сезона в сайдбаре: возвращает id сезона или None (все сезоны)."""
     seasons = seasons_list()
     with st.sidebar:
-        choice = st.selectbox("Сезон", ["Все сезоны"] + seasons["название"].tolist())
+        choice = st.selectbox("Сезон", ["Все сезоны"] + seasons["название"].tolist(),
+                              index=0 if default_all else 1)
     if choice == "Все сезоны":
         return None
     return int(seasons.loc[seasons["название"] == choice, "id"].iloc[0])
@@ -194,7 +195,9 @@ ORDER BY "Очки" DESC, "Разница" DESC, "Забито" DESC
 
 def page_tables():
     st.title("Турнирные таблицы")
-    season_id = season_filter()
+    # по умолчанию последний сезон: «Все сезоны» рисуют ~190 таблиц,
+    # и мобильный браузер падает по памяти
+    season_id = season_filter(default_all=False)
     params = [season_id] if season_id else []
     groups = q(
         'SELECT se."название" сезон, c."название" турнир, c."id" cid '
