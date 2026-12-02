@@ -23,9 +23,11 @@ DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "football.db")
 # порядок групп: A1, A2, B, C1–C3, D1, D2 (латинская A/C/D в «Группа A 1»,
 # кириллическая А в «Группа А 2»)
 GROUP_ORDER = ('CASE c."название" WHEN \'Группа A 1\' THEN 1 WHEN \'Группа А 2\' THEN 2 '
-               'WHEN \'Группа B\' THEN 3 WHEN \'Группа C 1\' THEN 4 '
-               'WHEN \'Группа C 2\' THEN 5 WHEN \'Группа C 3\' THEN 6 '
-               'WHEN \'Группа D 1\' THEN 7 WHEN \'Группа D 2\' THEN 8 ELSE 9 END')
+               'WHEN \'Группа A 3\' THEN 3 WHEN \'Группа B\' THEN 4 '
+               'WHEN \'Группа B 1\' THEN 5 WHEN \'Группа B 2\' THEN 6 '
+               'WHEN \'Группа C 1\' THEN 7 WHEN \'Группа C 2\' THEN 8 '
+               'WHEN \'Группа C 3\' THEN 9 WHEN \'Группа D 1\' THEN 10 '
+               'WHEN \'Группа D 2\' THEN 11 ELSE 12 END')
 
 # родительный падеж для имён участников (для подписей вида «Команда Дениса»)
 GENITIVE = {"Денис": "Дениса", "Дима": "Димы"}
