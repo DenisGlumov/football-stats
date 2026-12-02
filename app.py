@@ -224,11 +224,12 @@ def page_tables():
 
 # ------------------------------------------------------- взлёты и падения
 
-# дивизионы идут пирамидой: A выше B, B выше C, C выше D.
-# Уровень = смещение дивизиона + место в группе: A → 1..5, B → 6..12, C → 13..17,
-# D → 18..21 (группы C и D четвёрки команд с 8 сезона, максимум оставлен с запасом)
-DIV_OFFSET = {"A": 0, "B": 5, "C": 12, "D": 17}
-DIV_MAX_PLACE = {"A": 5, "B": 7, "C": 5, "D": 5}
+# дивизионы идут пирамидой: A выше B, B выше C, C выше D; полосы равной высоты.
+# Позиция точки внутри полосы — доля места: 1-е место всегда верх полосы,
+# последнее — низ; подпись на точке — «место/размер». Разные размеры групп
+# по сезонам картину не искажают (с 23 сезона: A — 4 команды, B — 5).
+DIV_ORDER = ("A", "B", "C", "D")
+DIV_BAND_H = 10.0
 DIV_BAND_COLORS = {"A": "#e8f5e9", "B": "#e3f2fd", "C": "#fff3e0", "D": "#fce4ec"}
 
 
@@ -272,15 +273,21 @@ ORDER BY sid, группа, "Место"
 def page_journey():
     st.title("🎢 Взлёты и падения")
     st.caption("Как команда двигалась по таблицам от сезона к сезону. Дивизионы — "
-               "пирамида: A выше B, B выше C, C выше D. Ось слева — итоговое место "
-               "с учётом дивизиона (например, 1-е в C — ниже, чем 3-е в B).")
+               "пирамида равных полос: A выше B, B выше C, C выше D. Точка внутри "
+               "полосы — доля места: 1-е место всегда верх полосы, последнее — низ "
+               "(подпись «место/размер»), поэтому разные размеры групп картину не ломают.")
     df = q(JOURNEY_SQL)
     if df.empty:
         st.info("Нет групповых турниров")
         return
     df["Дивизион"] = df["группа"].map(division)
-    df["Уровень"] = df["Дивизион"].map(DIV_OFFSET) + df["Место"]
     df["Место"] = df["Место"].astype(int)
+    df["Размер"] = df.groupby(["sid", "группа"])["команда"].transform("count")
+    df["Доля"] = (df["Место"] - 1) / df["Размер"].sub(1).replace(0, 1)
+    df["Уровень"] = (df["Дивизион"].map({d: i for i, d in enumerate(DIV_ORDER)})
+                     + df["Доля"]) * DIV_BAND_H
+    df["Метка"] = (df["Дивизион"] + "·" + df["Место"].astype(str)
+                   + " из " + df["Размер"].astype(str))
 
     season_order = list(dict.fromkeys(df.sort_values("sid")["сезон"]))
     x = {s: i for i, s in enumerate(season_order, 1)}
@@ -299,10 +306,9 @@ def page_journey():
     fig.patch.set_facecolor("white")
     ax.set_facecolor("white")
 
-    for letter, color in DIV_BAND_COLORS.items():
-        lo = DIV_OFFSET[letter] + 1
-        hi = DIV_OFFSET[letter] + DIV_MAX_PLACE[letter]
-        ax.axhspan(lo - 0.5, hi + 0.5, color=color, zorder=0)
+    for i, (letter, color) in enumerate(DIV_BAND_COLORS.items()):
+        lo, hi = i * DIV_BAND_H, (i + 1) * DIV_BAND_H
+        ax.axhspan(lo, hi, color=color, zorder=0)
         ax.text(n + 0.45, (lo + hi) / 2, f"дивизион {letter}",
                 va="center", ha="left", fontsize=9, color="#555555")
 
@@ -321,7 +327,7 @@ def page_journey():
                 markeredgecolor="white", markeredgewidth=1.2, label=team)
         if len(sel) <= 2:  # места подписываем точками, только когда линий мало
             for _, r in sub.iterrows():
-                ax.annotate(f'{r["Место"]}-е', (x[r["сезон"]], r["Уровень"]),
+                ax.annotate(f'{r["Место"]}/{r["Размер"]}', (x[r["сезон"]], r["Уровень"]),
                             textcoords="offset points", xytext=(0, 11),
                             ha="center", fontsize=8, color=f"C{i}", fontweight="bold")
 
@@ -329,10 +335,8 @@ def page_journey():
     ax.set_xticks(range(1, n + 1))
     ax.set_xticklabels([s.replace(" сезон", "") for s in season_order])
     ax.set_xlabel("Сезон")
-    ax.set_yticks([DIV_OFFSET[d] + p for d in ("A", "B", "C", "D")
-                   for p in range(1, DIV_MAX_PLACE[d] + 1)])
-    ax.set_yticklabels([f"{d}·{p}" for d in ("A", "B", "C", "D")
-                        for p in range(1, DIV_MAX_PLACE[d] + 1)], fontsize=8)
+    ax.set_yticks([i * DIV_BAND_H + DIV_BAND_H / 2 for i in range(len(DIV_ORDER))])
+    ax.set_yticklabels(DIV_ORDER, fontsize=11, fontweight="bold")
     ax.invert_yaxis()
     ax.grid(axis="x", color="#eceff1", zorder=0)
     for spine in ("top", "right"):
@@ -350,7 +354,8 @@ def page_journey():
     up = sum(b < a for a, b in transitions)  # A < B < C: смена в сторону A — вверх
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Лучший результат",
-              f'{best["Место"]}-е место · дивизион {best["Дивизион"]}', best["сезон"])
+              f'{best["Место"]}-е из {int(best["Размер"])} · дивизион {best["Дивизион"]}',
+              best["сезон"])
     m2.metric("Сезоны по дивизионам",
               " · ".join(f"{d}: {int(in_div.get(d, 0))}" for d in ("A", "B", "C")))
     m3.metric("Переходы вверх", f"⬆ {up}")
@@ -370,7 +375,8 @@ def page_journey():
             prev_div = r["Дивизион"]
             rows.append({
                 "Команда": team, "Сезон": r["сезон"], "Группа": r["группа"],
-                "Место": int(r["Место"]), "Очки": int(r["Очки"]),
+                "Место": f'{int(r["Место"])} из {int(r["Размер"])}',
+                "Очки": int(r["Очки"]),
                 "В/Н/П": f'{int(r["В"])}-{int(r["Н"])}-{int(r["П"])}',
                 "Мячи": f'{int(r["Забито"])}:{int(r["Пропущено"])}',
                 "Переход": mark,
@@ -378,21 +384,14 @@ def page_journey():
     st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
 
     with st.expander("Все команды одним списком"):
-        def level_label(v):
-            if pd.isna(v):
-                return ""
-            v = int(v)
-            for d in ("A", "B", "C"):
-                if DIV_OFFSET[d] < v <= DIV_OFFSET[d] + DIV_MAX_PLACE[d]:
-                    return f"{d}·{v - DIV_OFFSET[d]}"
-            return str(v)
-
-        pivot = df.pivot_table(index="команда", columns="sid", values="Уровень",
-                               aggfunc="first")
-        pivot = pivot.sort_values(pivot.columns[-1])
+        pivot = df.pivot_table(index="команда", columns="sid",
+                               values="Метка", aggfunc="first")
+        order = (df.pivot_table(index="команда", columns="sid",
+                                values="Уровень", aggfunc="first")
+                 .sort_values(list(pivot.columns)[-1]).index)
+        pivot = pivot.loc[order]
         pivot.columns = [df.loc[df["sid"] == c, "сезон"].iloc[0] for c in pivot.columns]
-        pretty = pivot.map(level_label) if hasattr(pivot, "map") else pivot.applymap(level_label)
-        st.dataframe(pretty, use_container_width=True)
+        st.dataframe(pivot, use_container_width=True)
 
 
 def page_scorers():
