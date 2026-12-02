@@ -167,10 +167,14 @@ def page_overview():
         'FROM "сборная_сезона" sc JOIN "сезоны" s ON s."id" = sc."сезон_id" '
         'JOIN "игроки" p ON p."id" = sc."игрок_id" '
         'JOIN "команды" t ON t."id" = p."команда_id"' + where +
-        ' GROUP BY p."id" ORDER BY "Попаданий" DESC, "Игрок" LIMIT 15', params)
+        ' GROUP BY p."id" ORDER BY "Попаданий" DESC, "Игрок"', params)
     if not legends.empty:
-        st.dataframe(legends.reset_index(drop=True), hide_index=True,
-                     use_container_width=True, height=38 + 35 * min(len(legends), 10))
+        show_all = st.checkbox(f"Показать всех ({len(legends)} игроков)",
+                               key="ov_legends_all")
+        shown = legends if show_all else legends.head(15)
+        st.dataframe(shown.reset_index(drop=True), hide_index=True,
+                     use_container_width=True,
+                     height=38 + 35 * min(len(shown), 20))
 
 
 STANDINGS_SQL = """
