@@ -1675,6 +1675,33 @@ def page_ratings():
                  hide_index=True, use_container_width=True, height=420)
 
 
+def page_squads():
+    st.title("👥 Составы")
+    st.caption("Игроки каждой сборной по позициям. Игроки нового сезона "
+               "появляются после внесения сезона и пересборки базы.")
+    df = q(
+        'SELECT k."название" "Команда", p."имя" "Игрок", p."позиция" "Поз" '
+        'FROM "игроки" p JOIN "команды" k ON k."id" = p."команда_id" '
+        'ORDER BY k."название", p."имя"')
+    if df.empty:
+        st.info("В базе нет игроков")
+        return
+    team = st.selectbox("Сборная", sorted(df["Команда"].unique()))
+    sub = df[df["Команда"] == team]
+    st.caption(f"Игроков в базе: {len(sub)}")
+    cols = st.columns(4)
+    for i, (pos, label) in enumerate((("ВРТ", "🧤 ВРТ"), ("ЗАЩ", "🛡️ ЗАЩ"),
+                                      ("ПЗ", "🎯 ПЗ"), ("НАП", "⚽ НАП"))):
+        names = list(sub[sub["Поз"] == pos]["Игрок"])
+        with cols[i]:
+            st.markdown(f"**{label} ({len(names)})**")
+            for n in names:
+                st.markdown(f"· {n}")
+    no_pos = list(sub[sub["Поз"].isna()]["Игрок"])
+    if no_pos:
+        st.markdown("**Без позиции:** " + ", ".join(no_pos))
+
+
 pg = st.navigation([
     st.Page(page_overview, title="Обзор", icon="🏆", url_path="overview",
             default=True),
@@ -1693,5 +1720,6 @@ pg = st.navigation([
     st.Page(page_users_teams, title="Команды игроков", icon="🎮",
             url_path="teams"),
     st.Page(page_players, title="Игроки", icon="👤", url_path="players"),
+    st.Page(page_squads, title="Составы", icon="👥", url_path="squads"),
 ])
 pg.run()
