@@ -9,6 +9,8 @@ Streamlit-дашборд поверх football.db: турнирные табли
 import os
 import sqlite3
 
+os.environ.setdefault("MPLCONFIGDIR", "/tmp/mpl")  # HF Spaces: writable cache
+
 import matplotlib
 import pandas as pd
 import streamlit as st
