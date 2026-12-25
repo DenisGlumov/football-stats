@@ -1440,6 +1440,8 @@ def page_rivals():
         'FROM "матчи" m '
         'JOIN "турниры" c ON c."id" = m."турнир_id" '
         'JOIN "сезоны" s ON s."id" = c."сезон_id" '
+        'JOIN "команды" t1 ON t1."id" = m."команда1_id" '
+        'JOIN "команды" t2 ON t2."id" = m."команда2_id" '
         'WHERE m."стадия" = \'финал\' AND c."тип" IN (\'кубок\', \'ЛЧ\') '
         'ORDER BY s."id", c."id"')
     if fin.empty:
