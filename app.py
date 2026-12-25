@@ -1432,6 +1432,63 @@ def page_rivals():
     st.caption(f"Голы: {gf1} : {gf2} · по пенальти: {n1} — {pens1}, {n2} — {pens2} · "
                f"доля побед {gen(n1)}: {w1 / total:.0%}")
 
+    st.subheader("🏆 Финалы турниров")
+    fin = q(
+        'SELECT s."название" "Сезон", c."название" "Турнир", '
+        't1."название" "к1", m."голы1" "g1", m."голы2" "g2", t2."название" "к2", '
+        'm."пенальти1" "p1", m."пенальти2" "p2", m."пенальти_итог" "итог" '
+        'FROM "матчи" m '
+        'JOIN "турниры" c ON c."id" = m."турнир_id" '
+        'JOIN "сезоны" s ON s."id" = c."сезон_id" '
+        'WHERE m."стадия" = \'финал\' AND c."тип" IN (\'кубок\', \'ЛЧ\') '
+        'ORDER BY s."id", c."id"')
+    if fin.empty:
+        st.info("Финалов в базе нет")
+    else:
+        fin_names = fin["Турнир"].replace({"Турнир десятилетия": "Кубок десятилетия"})
+        order = ["Кубок лиги", "Лига чемпионов", "Кубок десятилетия",
+                 "Лига наций", "Чемпионат мира"]
+        fin = fin.assign(ТурнирК=pd.Categorical(
+            fin_names, categories=order + sorted(set(fin_names) - set(order))))
+
+        def _fin_side(r):
+            if r["итог"] in ("1", "2"):
+                return r["итог"]
+            if r["g1"] != r["g2"]:
+                return "1" if r["g1"] > r["g2"] else "2"
+            if r["p1"] is not None and not pd.isna(r["p1"]) and r["p1"] != r["p2"]:
+                return "1" if r["p1"] > r["p2"] else "2"
+            return None
+
+        sides = [_fin_side(r) for _, r in fin.iterrows()]
+        f1 = sum(s == "1" for s in sides)
+        f2 = sum(s == "2" for s in sides)
+        a, b, c3 = st.columns(3)
+        a.metric("Финалов", len(fin))
+        b.metric(f"Выиграл {gen(n1)}", f1)
+        c3.metric(f"Выиграл {gen(n2)}", f2)
+        st.caption("Все финалы кубковых турниров за всю историю, "
+                   "без учёта фильтра сезона")
+        per_t = (fin.assign(Сторона=sides)
+                    .groupby("ТурнирК", observed=True)
+                    .agg(Финалов=("Сторона", "size"),
+                         **{f"Победы {gen(n1)}": ("Сторона", lambda x: (x == "1").sum()),
+                            f"Победы {gen(n2)}": ("Сторона", lambda x: (x == "2").sum())})
+                    .reset_index().rename(columns={"ТурнирК": "Турнир"}))
+        st.dataframe(per_t, hide_index=True, use_container_width=True)
+        with st.expander("Все финалы"):
+            winners = []
+            for (_, r), s in zip(fin.iterrows(), sides):
+                winners.append(r["к1"] if s == "1" else (r["к2"] if s == "2" else "—"))
+            fv = pd.DataFrame({
+                "Сезон": fin["Сезон"], "Турнир": fin["ТурнирК"],
+                f"Команда {gen(n1)}": fin["к1"],
+                "Счёт": [_score(r) for _, r in fin.iterrows()],
+                f"Команда {gen(n2)}": fin["к2"], "Победитель": winners,
+            })
+            st.dataframe(fv, hide_index=True, use_container_width=True,
+                         column_config={"Счёт": st.column_config.TextColumn(width="small")})
+
     st.subheader("По сезонам")
     # порядок сезонов — по id в базе (= хронология): «Первый турнир десятилетия»
     # идёт после 10 сезона и перед 11 сезоном
