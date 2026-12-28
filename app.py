@@ -792,7 +792,7 @@ def page_matches():
                     st.write(f'{r["игрок"]} — {int(r["пасы"])}')
     ratings = q(
         'SELECT t."название" команда, p."имя" игрок, mp."рейтинг" рейтинг, '
-        'mp."сейвы" сейвы, '
+        'mp."сейвы" сейвы, mp."оборона" оборона, '
         '(SELECT COALESCE(SUM(z."звёзды"), 0) FROM "звёзды_матча" z WHERE z."матч_id" = mp."матч_id" '
         'AND z."игрок_id" = mp."игрок_id") звезда '
         'FROM "статистика_игроков" mp '
@@ -821,6 +821,8 @@ def page_matches():
                         parts.append(f'{r["рейтинг"]:.1f}')
                     if r["сейвы"]:
                         parts.append(f'{int(r["сейвы"])} сейв.')
+                    if r["оборона"]:
+                        parts.append(f'{int(r["оборона"])} обор.')
                     if r["звезда"]:
                         parts.append("⭐" * int(r["звезда"]))
                     if parts:
@@ -860,8 +862,10 @@ def page_players():
     passes = q('SELECT COALESCE(SUM("Пасы"), 0) n FROM "голевые_пасы" '
                'WHERE "Игрок" = ? AND "Команда" = ?', (p["имя"], p["команда"]))
     m5.metric("Голевые пасы", int(passes["n"].iloc[0]))
-    dfn = q('SELECT COALESCE(SUM("оборона"), 0) n FROM "оборона_сезона" '
-            'WHERE "игрок_id" = ?', (pid,))
+    dfn = q('SELECT (SELECT COALESCE(SUM("оборона"), 0) FROM "оборона_сезона" '
+            'WHERE "игрок_id" = ?) + '
+            '(SELECT COALESCE(SUM("оборона"), 0) FROM "статистика_игроков" '
+            'WHERE "игрок_id" = ?) n', (pid, pid))
     m6.metric("Оборона", int(dfn["n"].iloc[0]))
     stq = q('SELECT (SELECT COALESCE(SUM("звёзды"), 0) FROM "звёзды_сезона" '
             'WHERE "игрок_id" = ?) + '
