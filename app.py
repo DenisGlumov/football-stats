@@ -760,10 +760,10 @@ def page_matches():
                        format_func=lambda i: labels[i])
     m = df.iloc[idx]
     goals = q(
-        'SELECT t."название" команда, p."имя" игрок, g."автогол" автогол, COUNT(*) голы '
+        'SELECT t."название" команда, p."имя" игрок, g."автогол" автогол, g."минута" минута '
         'FROM "голы" g JOIN "игроки" p ON p."id" = g."игрок_id" '
         'JOIN "команды" t ON t."id" = g."команда_id" '
-        'WHERE g."матч_id" = ? GROUP BY t."id", p."id"', (int(m["mid"]),))
+        'WHERE g."матч_id" = ? ORDER BY g."id"', (int(m["mid"]),))
     c1, c2 = st.columns(2)
     for col, team in ((c1, m["Команда 1"]), (c2, m["Команда 2"])):
         with col:
@@ -771,9 +771,15 @@ def page_matches():
             rows = goals[goals["команда"] == team]
             if rows.empty:
                 st.write("—")
-            for _, r in rows.sort_values("голы", ascending=False).iterrows():
-                mark = " 🔴АГ" if r["автогол"] else ""
-                st.write(f'{r["игрок"]}{mark} — {int(r["голы"])}')
+            # по автору: число голов и минуты (если записаны — с ЛЧ 25 сезона)
+            scorers = []
+            for (name, og), grp in rows.groupby(["игрок", "автогол"], sort=False):
+                minutes = [f"{int(x)}'" for x in grp["минута"] if not pd.isna(x)]
+                scorers.append((name, og, len(grp), minutes))
+            for name, og, n, minutes in sorted(scorers, key=lambda x: (-x[2], x[0])):
+                mark = " 🔴АГ" if og else ""
+                mins = f" ({', '.join(minutes)})" if minutes else ""
+                st.write(f"{name}{mark} — {n}{mins}")
     assists = q(
         'SELECT t."название" команда, p."имя" игрок, a."пасы" пасы '
         'FROM "пасы_матча" a JOIN "игроки" p ON p."id" = a."игрок_id" '
@@ -1782,6 +1788,112 @@ def page_squads():
         st.markdown("**Без позиции:** " + ", ".join(no_pos))
 
 
+# ---------------------------------------------------------------- время голов
+
+# интервалы по 15 минут — те же, что в представлении «время_голов»
+GOAL_INTERVALS = ["0–15", "15–30", "30–45", "45–60", "60–75", "75–90"]
+
+
+def _by_intervals(goals):
+    """Голы с минутой → ряд «интервал → число голов» (все шесть интервалов)."""
+    counts = goals["Интервал"].value_counts()
+    return pd.Series({iv: int(counts.get(iv, 0)) for iv in GOAL_INTERVALS})
+
+
+def _interval_table(goals, by, order):
+    """Голы с минутой → таблица: строка — интервал, колонка — значение столбца by."""
+    table = pd.DataFrame({v: _by_intervals(goals[goals[by] == v]) for v in order})
+    table.index.name = "Интервал"
+    return table
+
+
+def page_goal_times():
+    users = q('SELECT "имя" FROM "участники" ORDER BY "id"')["имя"].tolist()
+    st.title("⏱️ Время голов")
+    st.caption("По каким интервалам по 15 минут забивают "
+               f"{', '.join(users)} и сборные. Интервал — по минуте на часах матча: "
+               "гол на 15-й минуте относится к 15–30, добавленное время (90+) — к 75–90.")
+    season_id = season_filter()
+    comp_id = tournament_filter(season_id)
+
+    def cond(season_col, comp_col):
+        parts = []
+        if season_id:
+            parts.append(f"{season_col} = ?")
+        if comp_id:
+            parts.append(f"{comp_col} = ?")
+        return ("WHERE " + " AND ".join(parts)) if parts else ""
+
+    params = [x for x in (season_id, comp_id) if x]
+    goals = q('SELECT * FROM "время_голов" ' + cond('"сезон_id"', '"турнир_id"') +
+              ' ORDER BY "сезон_id", "турнир_id", "Матч", "Минута" NULLS LAST, "id"', params)
+    timed = goals[goals["Минута"].notna()]
+    n_matches = int(q('SELECT COUNT(*) n FROM "матчи" m '
+                      'JOIN "турниры" c ON c."id" = m."турнир_id" '
+                      + cond('c."сезон_id"', 'c."id"'), params)["n"].iloc[0])
+    st.caption(f"Минуты голов записаны в {timed['Матч'].nunique()} матчах из {n_matches} "
+               f"({_plural_gol(len(timed))} из {len(goals)}) — остальные матчи "
+               "в статистику не входят")
+    if timed.empty:
+        st.info("По выбранным фильтрам нет голов с минутами")
+        return
+
+    st.subheader(f"⚔️ {' — '.join(users)}")
+    who = st.radio("Чьи голы", ["Забитые", "Пропущенные"], horizontal=True,
+                   label_visibility="collapsed")
+    tab = _interval_table(timed, "Забил" if who == "Забитые" else "Пропустил", users)
+    user_totals = tab.sum()
+    peaks = tab.idxmax()
+    verb = "забивает" if who == "Забитые" else "пропускает"
+    cards = st.columns(len(users))
+    for card, name in zip(cards, users):
+        n = int(user_totals[name])
+        if n:
+            top = int(tab.loc[peaks[name], name])
+            card.metric(f"{name} чаще {verb}", peaks[name])
+            card.caption(f"{_plural_gol(top)} из {n} — {100 * top / n:.0f}%")
+        else:
+            card.metric(f"{name} чаще {verb}", "—")
+            card.caption("нет таких голов с минутами")
+    st.bar_chart(tab, stack=False, y_label="Голы")
+    table = tab.copy()
+    table["Всего"] = table[users].sum(axis=1)
+    st.dataframe(table, use_container_width=True)
+
+    st.subheader("🌐 Сборные")
+    who_team = st.radio("Голы сборных", ["Забитые", "Пропущенные"], horizontal=True,
+                        label_visibility="collapsed", key="team_goals")
+    team_col = "Команда" if who_team == "Забитые" else "Соперник"
+    team_order = timed[team_col].value_counts().index.tolist()
+    teams = _interval_table(timed, team_col, team_order).T
+    teams["Всего"] = teams[GOAL_INTERVALS].sum(axis=1)
+    teams = teams.sort_values("Всего", ascending=False)
+    teams["Пик"] = teams[GOAL_INTERVALS].idxmax(axis=1)
+    teams.index.name = "Сборная"
+    # sort=False: иначе Altair расставляет сборные по алфавиту — нужен порядок по числу голов
+    st.bar_chart(teams[GOAL_INTERVALS], horizontal=True, x_label="Голы", sort=False)
+    st.dataframe(teams, use_container_width=True)
+
+    team = st.selectbox("Сборная", sorted(set(timed["Команда"]) | set(timed["Соперник"])))
+    sub = timed[(timed["Команда"] == team) | (timed["Соперник"] == team)]
+    sub = sub.assign(Сторона=["Забила" if t == team else "Пропустила"
+                              for t in sub["Команда"]])
+    detail = _interval_table(sub, "Сторона", ["Забила", "Пропустила"]).T
+    detail["Всего"] = detail[GOAL_INTERVALS].sum(axis=1)
+    st.dataframe(detail, use_container_width=True)
+
+    with st.expander("Все голы с минутами"):
+        st.dataframe(pd.DataFrame({
+            "Сезон": timed["Сезон"], "Турнир": timed["Турнир"],
+            "Матч": [f'{r["Команда1"]} {r["Голы1"]}:{r["Голы2"]} {r["Команда2"]}'
+                     for _, r in timed.iterrows()],
+            "Минута": timed["Минута"].astype(int),
+            "Забил": [r["Игрок"] + (" (п)" if r["Пенальти"] else "")
+                      + (" (АГ)" if r["Автогол"] else "") for _, r in timed.iterrows()],
+            "Сборная": timed["Команда"],
+        }), hide_index=True, use_container_width=True)
+
+
 pg = st.navigation([
     st.Page(page_overview, title="Обзор", icon="🏆", url_path="overview",
             default=True),
@@ -1793,6 +1905,7 @@ pg = st.navigation([
     st.Page(page_cup_scorers, title="Бомбардиры кубков", icon="🥇",
             url_path="cup_scorers"),
     st.Page(page_records, title="Рекорды", icon="🏅", url_path="records"),
+    st.Page(page_goal_times, title="Время голов", icon="⏱️", url_path="goal_times"),
     st.Page(page_ratings, title="Рейтинги", icon="⭐", url_path="ratings"),
     st.Page(page_matches, title="Матчи", icon="📅", url_path="matches"),
     st.Page(page_h2h, title="Противостояния", icon="🤝", url_path="h2h"),
